@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+if [ "$1" = purge ] && [ "$(readlink /var/backups/.amandahosts || true)" = /etc/amandahosts ]; then
+    rm /var/backups/.amandahosts
+fi
+#DEBHELPER#

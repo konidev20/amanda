@@ -1,0 +1,37 @@
+Source: amanda
+Section: admin
+Priority: optional
+Maintainer: Amanda fork maintainers <5201843+konidev20@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), fakeroot, git, lsb-release,
+ autoconf, automake, autopoint, gettext, libtool-bin, pkgconf, bison, flex, gawk,
+ swig, libperl-dev, libglib2.0-dev, libssl-dev, libcurl4-openssl-dev,
+ libreadline-dev, libncurses-dev, libtirpc-dev, xsltproc, docbook-xml, docbook-xsl,
+ gnuplot-nox, bsd-mailx, dump, procps, openssh-client, netbase,
+ libjson-perl, libxml-simple-perl, libipc-run-perl, libencode-locale-perl, libio-socket-ssl-perl
+Rules-Requires-Root: binary-targets
+Homepage: https://github.com/konidev20/amanda
+
+Package: amanda-common
+Architecture: any
+Depends: ${misc:Depends}, ${perl:Depends}, ${shlibs:Depends},
+ libencode-locale-perl, libjson-perl, libio-socket-ssl-perl, libxml-simple-perl
+Conflicts: amanda-backup-client, amanda-backup-server
+Description: network backup and recovery system - shared components
+ Private libraries, Perl modules, common utilities and documentation used
+ by Amanda backup clients and servers.
+
+Package: amanda-client
+Architecture: any
+Depends: amanda-common (= ${binary:Version}), ${misc:Depends}, ${perl:Depends}, ${shlibs:Depends}
+Suggests: dump, openssh-client, smbclient
+Description: network backup and recovery system - client
+ Client services, backup applications and recovery commands for Amanda.
+
+Package: amanda-server
+Architecture: any
+Depends: amanda-common (= ${binary:Version}), ${misc:Depends}, ${perl:Depends}, ${shlibs:Depends},
+ bsd-mailx | mailx
+Suggests: amanda-client (= ${binary:Version}), gnuplot-nox, libdancer2-perl
+Description: network backup and recovery system - server
+ Server commands for scheduling backups, managing media and restoring data
+ from Amanda volumes.

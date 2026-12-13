@@ -1,0 +1,5 @@
+amanda (1:3.6.0~dev-1) UNRELEASED; urgency=medium
+
+  * Build the consolidated fork using Debian's common, client and server split.
+
+ -- Amanda fork maintainers <5201843+konidev20@users.noreply.github.com>  Sun, 13 Dec 2026 00:00:00 +0000
