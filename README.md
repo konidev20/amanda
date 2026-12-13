@@ -51,6 +51,7 @@ See [INSTALL.md](INSTALL.md) for detailed build instructions and prerequisites.
 ## Documentation
 
 - **Installation guide** - [INSTALL.md](INSTALL.md)
+- **Test a backup and restore locally** - [Vagrant restore suite](tests/restore/README.md)
 - **What's new** - [NEWS](NEWS)
 - **Changelog** - [CHANGELOG.md](CHANGELOG.md)
 - **Upgrade guide** - [UPGRADING.md](UPGRADING.md)
