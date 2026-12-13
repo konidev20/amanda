@@ -17,6 +17,7 @@ The Amanda 3.5 and 3.6 development branches have been consolidated into a single
 
 ### Added
 
+- Vagrant and CI tests that restore a full backup and an incremental backup and verify their contents and metadata.
 - REST API server with Unix socket support
 - `amvault` `--uniq`, `--no-uniq`, `--delayed`, `--run-delayed` options
 - `amstatus` `--[no]taped` argument
@@ -40,6 +41,9 @@ The Amanda 3.5 and 3.6 development branches have been consolidated into a single
 
 ### Fixed
 
+- Debian package architecture and library paths now come from dpkg's host architecture and multiarch tuple.
+- Corrected a const qualifier in `runtar` that prevented compilation with GCC 14.
+- Corrected the taper's no-space completion callback and removed a premature severity import in Tapelist that could make `amdump` report a failed run.
 - CVE-2022-37703: Directory existence disclosure via perror in calcsize SUID binary
 - CVE-2022-37704: Privilege escalation via RSH environment in rundump
 - CVE-2022-37705: Argument checking in runtar

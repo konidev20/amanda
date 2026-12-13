@@ -1,0 +1,57 @@
+# frozen_string_literal: true
+Vagrant.require_version ">= 2.4.0"
+
+targets = {
+  "source" => ["bento/debian-13", "debian", "13"],
+  "debian13" => ["bento/debian-13", "debian", "13"],
+  "debian12" => ["bento/debian-12", "debian", "12"],
+  "ubuntu2404" => ["bento/ubuntu-24.04", "ubuntu", "24.04"]
+}
+host_cpu = RUBY_PLATFORM.split("-").first
+native = {"arm64" => "arm64", "aarch64" => "arm64", "x86_64" => "amd64", "x64" => "amd64"}
+arch = ENV.fetch("AMANDA_ARCH") { native[host_cpu] }
+raise "Set AMANDA_ARCH to amd64 or arm64" unless %w[amd64 arm64].include?(arch)
+input = "/tmp/amanda-revival-input"
+debs = ENV["AMANDA_DEB_DIR"]
+bundle = ENV["AMANDA_SOURCE_BUNDLE"]
+
+Vagrant.configure("2") do |cfg|
+  cfg.vm.synced_folder ".", "/vagrant", disabled: true
+  targets.each do |name, (box, os, version)|
+    cfg.vm.define name, primary: name == "source", autostart: name == "source" do |vm|
+      vm.vm.box = ENV.fetch("AMANDA_BOX", box)
+      vm.vm.box_version = ENV.fetch("AMANDA_BOX_VERSION", "202510.26.0")
+      vm.vm.box_url = ENV["AMANDA_BOX_URL"] if ENV["AMANDA_BOX_URL"]
+      vm.vm.box_architecture = arch
+      vm.vm.box_check_update = false
+      vm.vm.provider "virtualbox" do |vb|
+        vb.memory = 2048
+        vb.cpus = 2
+      end
+      vm.vm.provision "shell", inline: "install -d -m 0755 -o vagrant -g vagrant #{input} #{input}/guest"
+      if name == "source"
+        if bundle
+          vm.vm.provision "file", source: bundle, destination: "#{input}/source.bundle"
+          vm.vm.provision "shell", privileged: false, path: "provision-source.sh",
+                          args: [ENV.fetch("AMANDA_SOURCE_SHA"), arch]
+        else
+          vm.vm.provision "shell", inline: "echo 'Use ./run-vagrant.sh source to test your Git HEAD.' >&2; exit 1"
+        end
+      else
+        Dir.glob(File.join(__dir__, "guest", "*")).sort.each do |file|
+          vm.vm.provision "file", source: file, destination: "#{input}/guest/#{File.basename(file)}"
+        end
+        if debs
+          packages = Dir.glob(File.join(File.expand_path(debs), "*.deb")).sort
+          raise "AMANDA_DEB_DIR needs a directory of Debian binary packages" if packages.empty?
+          vm.vm.provision "shell", inline: "install -d -o vagrant -g vagrant #{input}/debs && find #{input}/debs -maxdepth 1 -type f -name '*.deb' -delete"
+          packages.each_with_index do |file, idx|
+            vm.vm.provision "file", source: file, destination: "#{input}/debs/#{idx}.deb"
+          end
+        end
+        vm.vm.provision "shell", path: "provision-packages.sh",
+                        args: [os, version, arch, debs ? "candidate" : "distro"]
+      end
+    end
+  end
+end

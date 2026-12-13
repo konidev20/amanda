@@ -70,8 +70,12 @@ sub get_rpm_pkg_arch {
     return $arch;
 };
 
-sub get_debian_pkg_arch {
-    return qx{command -v dpkg-architecture>/dev/null && dpkg-architecture | eval "\$(cat)"'; echo \$DEB_TARGET_ARCH_CPU'};
+sub get_debian_arch_field {
+    my ($field) = @_;
+    my $value = qx{dpkg-architecture -q$field};
+    chomp $value;
+    die "dpkg-architecture could not determine $field\n" unless $? == 0 && length $value;
+    return $value;
 };
 
 sub read_sh_lib {
@@ -105,21 +109,6 @@ sub read_file {
 
 
 sub find_platform_info {
-    my $rpmarch = get_rpm_pkg_arch();
-    my $debarch = get_debian_pkg_arch();
-
-    chomp $rpmarch;
-    chomp $debarch;
-
-    if ( $rpmarch && $rpmarch !~ m{x86_64|i686|i586} ) {
-        print STDERR "ERROR: get_platform_info(): did not find rpm arch \"$rpmarch\"\n"; 
-        return [];
-    }
-    if ( $debarch && $debarch !~ m{x86_64|amd64|i686|i386} ) {
-        print STDERR "ERROR: get_platform_info(): did not find deb arch \"$debarch\"\n"; 
-        return [];
-    }
-
     my $RELTYPES = qx{exec 2>/dev/null; lsb_release --short --id} . " ";
     chomp $RELTYPES;
 
@@ -197,6 +186,17 @@ sub find_platform_info {
     return [ "$suncpu-pc-solaris2.$RELVER1.pkg", "SunOS", $RELVER ]
        if ( $RELTYPES =~ m/solaris/i );
 
+    # Package architectures are defined by the packaging toolchain.
+    # Debian's package name and its filesystem tuple are distinct.
+    if ( $RELTYPES =~ m/ubuntu|debian/ ) {
+        my $debarch = get_debian_arch_field('DEB_HOST_ARCH');
+        return [ "Ubuntu${RELVER2}_${debarch}.deb", "Ubuntu", $RELVER2 ]
+            if $RELTYPES =~ m/ubuntu/;
+        return [ "Debian${RELVER1}_${debarch}.deb", "Debian", $RELVER1 ];
+    }
+
+    my $rpmarch = get_rpm_pkg_arch();
+    chomp $rpmarch;
     return [ ".fc${RELVER1}.${rpmarch}.rpm", "Fedora", $RELVER1 ]
        if ( $RELTYPES =~ m/fedora/ );
 
@@ -215,13 +215,6 @@ sub find_platform_info {
 
     return [ ".suse${RELVER1}.${rpmarch}.rpm", "SuSE", $RELVER2 ]
        if ( $RELTYPES =~ m/\bsles\b/ );
-
-    return [ "Ubuntu${RELVER2}_${debarch}.deb", "Ubuntu", $RELVER2 ]
-       if ( $RELTYPES =~ m/ubuntu/ );
-
-    # mention debian after ubuntu
-    return [ "Debian${RELVER1}_${debarch}.deb", "Debian", $RELVER1 ]
-       if ( $RELTYPES =~ m/debian/ );
 
     return [ "Manjaro${RELVER1}.tar", "Manjaro", $RELVER1 ]
        if ( $RELTYPES =~ m/manjaro/ );
@@ -375,8 +368,9 @@ my %replacement_strings_common = (
 my %replacement_strings_deb = (
 	# Used in changelog
 	"DEB_REL" =>    sub { get_pkg_distver(); },
-        "PKG_ARCH" =>   sub { get_debian_pkg_arch(); },
+        "PKG_ARCH" =>   sub { get_debian_arch_field('DEB_HOST_ARCH'); },
         "ARCH" =>       sub { get_debian_arch(); },
+        "MULTIARCH" =>  sub { get_debian_arch_field('DEB_HOST_MULTIARCH'); },
 	# Used in server rules
 	"PERL" =>       sub { $^X; },
         "AMANDAUSER" =>   sub { get_deb_username(); },

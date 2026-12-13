@@ -1,6 +1,6 @@
 etc/amanda
-usr/lib/%%ARCH%%-linux-gnu/
-usr/lib/%%ARCH%%-linux-gnu/amanda/application
+usr/lib/%%MULTIARCH%%/
+usr/lib/%%MULTIARCH%%/amanda/application
 usr/share/lintian/overrides
 usr/share/man/man5
 usr/share/man/man8

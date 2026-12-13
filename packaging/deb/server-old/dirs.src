@@ -1,5 +1,5 @@
 etc/amanda
-usr/lib/%%ARCH%%-linux-gnu/
+usr/lib/%%MULTIARCH%%/
 usr/lib/amanda/application
 usr/libexec/amanda
 usr/share/lintian/overrides

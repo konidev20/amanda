@@ -10,7 +10,7 @@ Amanda uses Autotools (autoconf, automake, libtool) with Gnulib for portability.
 ./autogen          # Generate configure script
 ./configure        # Configure for your system
 make               # Build
-make installcheck  # Run test suite (requires install)
+make check         # Run native unit tests
 ```
 
 ## Directory Structure
@@ -68,13 +68,15 @@ Review changes, test, and commit.
 
 ## Testing
 
-The test suite lives in `installcheck/` and is run with:
+To build the current Git commit and verify a full and an incremental restore in a disposable Debian 13 VM, run this from the repository root:
 
 ```bash
-make installcheck
+./tests/restore/run-vagrant.sh
 ```
 
-Tests require Amanda to be installed. They run in a temporary directory and do not affect your system.
+The guest runs the native unit tests and compares the restored trees with manifests recorded before each backup. See the [restore suite guide](tests/restore/README.md) for prerequisites, package baselines and saved results.
+
+The separate `make installcheck` suite exercises an installed Amanda build. Run it in a disposable test environment. Its harness can overwrite `amanda-client.conf` and `amandates`.
 
 ## Coding Conventions
 

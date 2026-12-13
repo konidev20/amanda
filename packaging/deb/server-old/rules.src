@@ -169,7 +169,7 @@ build-stamp:
 
 ####### dirs file
 # etc/amanda
-# usr/lib/%%ARCH%%-linux-gnu/
+# usr/lib/%%MULTIARCH%%/
 # usr/lib/amanda/application
 # usr/share/lintian/overrides
 # usr/share/man/man5
