@@ -24,4 +24,8 @@ if [[ "$actual" != "$expected" ]]; then
     exit 1
 fi
 echo "Testing commit $actual from $repo"
+if [[ ${3:-source} == package-builder ]]; then
+    export EXPECTED_SHA="$expected" EXPECTED_ARCH="$arch"
+    exec "$repo/tests/restore/build-debs.sh" "$repo" /var/tmp/amanda-debs
+fi
 exec "$repo/tests/restore/build-and-test.sh" "$repo"

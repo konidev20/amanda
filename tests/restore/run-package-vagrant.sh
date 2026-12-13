@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Build .debs from committed HEAD and restore with them in a separate VM.
+set -euo pipefail
+cd "$(dirname "$0")"
+case "${AMANDA_ARCH:-$(uname -m)}" in
+    arm64|aarch64) export AMANDA_ARCH=arm64 ;;
+    amd64|x86_64) export AMANDA_ARCH=amd64 ;;
+    *) echo "Use an amd64 or arm64 host and matching Vagrant box" >&2; exit 2 ;;
+esac
+if [[ $(git rev-parse --is-shallow-repository) == true ]]; then
+    echo "Use a full checkout with tags for Amanda's build version calculation." >&2
+    exit 2
+fi
+mkdir -p results
+out=$(mktemp -d "$PWD/results/package-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXXXX")
+echo "Host packages and evidence: $out"
+tmp=$(mktemp -d)
+# A private per-run machine index guarantees a fresh runtime and confines cleanup.
+export VAGRANT_DOTFILE_PATH="$tmp/.vagrant"
+provider=${VAGRANT_DEFAULT_PROVIDER:-virtualbox}
+cleanup() {
+    local rc=$? failed=0
+    trap - EXIT
+    for vm in package-reader package-builder; do
+        if [[ -f "$VAGRANT_DOTFILE_PATH/machines/$vm/$provider/id" ]]; then
+            vagrant destroy -f "$vm" || failed=1
+        fi
+    done
+    if [[ $failed == 1 ]]; then
+        echo "Cleanup failed. Machine state is in $VAGRANT_DOTFILE_PATH" >&2
+        exit 1
+    fi
+    rm -rf "$tmp"
+    exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+export AMANDA_SOURCE_BUNDLE="$tmp/source.bundle"
+git bundle create "$AMANDA_SOURCE_BUNDLE" HEAD --tags
+AMANDA_SOURCE_SHA=$(git bundle list-heads "$AMANDA_SOURCE_BUNDLE" HEAD | cut -d' ' -f1)
+export AMANDA_SOURCE_SHA
+root=$(git rev-parse --show-toplevel)
+git -C "$root" archive -o "$tmp/harness.tar" "$AMANDA_SOURCE_SHA" \
+    tests/restore/install-and-test-debs.sh tests/restore/guest/sanity.sh tests/restore/guest/manifest.py
+echo "Testing $AMANDA_SOURCE_SHA on Debian 13 $AMANDA_ARCH"
+
+vagrant up package-builder --provider="$provider" --provision 2>&1 | tee "$out/build.log"
+vagrant ssh package-builder -c 'tar -C /var/tmp/amanda-debs -cf - .' > "$tmp/debs.tar"
+mkdir "$out/debs"
+tar -xf "$tmp/debs.tar" -C "$out/debs"
+vagrant halt package-builder
+
+vagrant up package-reader --provider="$provider" --no-provision
+vagrant upload "$tmp/debs.tar" /tmp/amanda-debs.tar package-reader
+vagrant upload "$tmp/harness.tar" /tmp/amanda-harness.tar package-reader
+restore_status=0
+vagrant ssh package-reader -c "
+    set -eu
+    cd /var/tmp
+    mkdir amanda-debs
+    tar -xf /tmp/amanda-debs.tar -C amanda-debs
+    tar -xf /tmp/amanda-harness.tar
+    sudo tests/restore/install-and-test-debs.sh amanda-debs $AMANDA_SOURCE_SHA $AMANDA_ARCH" \
+    2>&1 | tee "$out/restore.log" || restore_status=$?
+if ! vagrant ssh package-reader -c 'sudo tar -C /var/lib/amanda-revival -czf - package-verification latest/evidence latest/log' > "$out/evidence.tar.gz"; then
+    echo "Could not collect all recovery evidence; inspect $out/restore.log" >&2
+    [[ $restore_status != 0 ]] || exit 1
+fi
+[[ $restore_status == 0 ]] || exit "$restore_status"
+tar -xzOf "$out/evidence.tar.gz" latest/evidence/result | grep -qx PASS
+tar -xzOf "$out/evidence.tar.gz" latest/evidence/environment.txt | grep -Fxq "source_rev=$AMANDA_SOURCE_SHA"
+echo "PASS. Packages and recovery evidence are in $out"

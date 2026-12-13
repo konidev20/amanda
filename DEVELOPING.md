@@ -76,6 +76,8 @@ To build the current Git commit and verify a full and an incremental restore in 
 
 The guest runs the native unit tests and compares the restored trees with manifests recorded before each backup. See the [restore suite guide](tests/restore/README.md) for prerequisites, package baselines and saved results.
 
+To build the Debian packages for the same commit, install them in a clean VM and run that restore drill with the packaged binaries, run `./tests/restore/run-package-vagrant.sh`. The [package testing guide](tests/restore/README.md#build-and-restore-from-debian-packages) covers local runs and CI artifacts.
+
 The separate `make installcheck` suite exercises an installed Amanda build. Run it in a disposable test environment. Its harness can overwrite `amanda-client.conf` and `amandates`.
 
 ## Coding Conventions

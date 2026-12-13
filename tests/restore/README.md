@@ -33,6 +33,25 @@ The catalog should show a level 0 on LAB-01 and a level 1 on LAB-02. To remove t
 
 GitHub Actions runs the same source build and restore checks on pull requests to `main` and pushes to `main`. The hosts use native amd64 and arm64 runners with a disposable Debian 13 environment. Each job tests the revision checked out for its event, then verifies the fixture checksums and restores both levels from virtual tapes written by Debian’s Amanda 3.5.1 and 3.5.4 packages. Download the per-architecture evidence from the workflow run to investigate a failure. For these checks, virtual tapes and synthetic files supply all test data.
 
+## Build and restore from Debian packages
+
+From a full checkout with tags, run the following command with Git, Vagrant 2.4+ and VirtualBox installed:
+
+```sh
+./tests/restore/run-package-vagrant.sh
+```
+
+The runner builds the committed checkout in a Debian 13 VM and transfers the resulting `amanda-common`, `amanda-client` and `amanda-server` packages to a separate Debian 13 runtime VM. APT resolves their dependencies from Debian. The runtime checks the package architecture and embedded Git revision and compares the installed Amanda executables with the package contents before running the full and level-1 restore drill described above.
+
+The runner prints the path to a new directory under `tests/restore/results/`. It keeps the three `.deb` files, checksums and revision in `debs/`, the two console logs and the recovery evidence. The two VMs run sequentially and the runner removes them on exit. To check the saved packages and find the two restored manifests, run these commands from the printed results directory. On macOS, use `shasum -a 256 -c SHA256SUMS` for the checksum step.
+
+```sh
+(cd debs && sha256sum -c SHA256SUMS)
+tar -tzf evidence.tar.gz | grep -E 'level[01][.](expected|actual)[.]json$'
+```
+
+Run the command on an amd64 host for native amd64 coverage or on an arm64 host for native arm64 coverage. GitHub Actions runs both architectures for pull requests and pushes to `main`. The PR jobs exercise GitHub’s test merge commit. The push jobs exercise the commit on `main`. Each job uploads `packaged-restore-debian13-amd64` or `packaged-restore-debian13-arm64`, with the packages and checksums under `packages/` plus the build log, restore log and evidence archive.
+
 ## Compare a distribution or package build
 
 ```sh

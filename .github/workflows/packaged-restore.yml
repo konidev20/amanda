@@ -1,0 +1,95 @@
+name: Debian package restore
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    name: Packaged restore / ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+
+    env:
+      EXPECTED_ARCH: ${{ matrix.arch }}
+      EXPECTED_SHA: ${{ github.sha }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Build Debian packages from this revision
+        id: build
+        run: |
+          set -euo pipefail
+          results="$RUNNER_TEMP/packaged-restore"
+          mkdir -p "$results/packages"
+          docker run --detach --name package-builder --shm-size=256m \
+            --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/checkout,readonly" \
+            --env EXPECTED_ARCH --env EXPECTED_SHA debian:13 sleep infinity
+          docker exec -i package-builder bash -eu <<'BUILD' 2>&1 | tee "$results/build.log"
+          test "$(dpkg --print-architecture)" = "$EXPECTED_ARCH"
+          apt-get -q update
+          DEBIAN_FRONTEND=noninteractive apt-get -qy install --no-install-recommends sudo git ca-certificates
+          useradd -m -s /bin/bash builder
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/package-builder
+          chmod 0440 /etc/sudoers.d/package-builder
+          cp -a /checkout /home/builder/src
+          chown -R builder:builder /home/builder/src
+          cd /home/builder/src
+          exec sudo -Hu builder env EXPECTED_SHA="$EXPECTED_SHA" EXPECTED_ARCH="$EXPECTED_ARCH" \
+            tests/restore/build-debs.sh "$PWD" /home/builder/debs
+          BUILD
+          docker cp package-builder:/home/builder/debs/. "$results/packages"
+
+      - name: Install the built packages and restore full and incremental backups
+        run: |
+          set -euo pipefail
+          results="$RUNNER_TEMP/packaged-restore"
+          docker run --detach --name package-reader --shm-size=256m \
+            --mount "type=bind,src=$results/packages,dst=/packages,readonly" debian:13 sleep infinity
+          docker exec package-reader mkdir -p /restore/guest
+          docker cp tests/restore/install-and-test-debs.sh package-reader:/restore/
+          for file in tests/restore/guest/{sanity.sh,manifest.py}; do
+            docker cp "$file" package-reader:/restore/guest/
+          done
+          docker exec package-reader /restore/install-and-test-debs.sh /packages "$EXPECTED_SHA" "$EXPECTED_ARCH" \
+            2>&1 | tee "$results/restore.log"
+
+      - name: Collect package installation and restore evidence
+        if: always() && steps.build.outcome != 'skipped'
+        run: |
+          if [[ $(docker inspect -f '{{.State.Running}}' package-reader 2>/dev/null) == true ]]; then
+            docker exec -w / package-reader bash -ec '
+              shopt -s nullglob
+              lab=var/lib/amanda-revival
+              paths=("$lab"/package-verification* "$lab"/run-*/evidence "$lab"/run-*/log/log.* "$lab"/run-*/log/amdump*
+                     var/log/dpkg.log* var/log/apt/history.log*)
+              tar -czf - --files-from /dev/null "${paths[@]}"
+            ' > "$RUNNER_TEMP/packaged-restore/evidence.tar.gz"
+          fi
+
+      - name: Upload packages, checksums and recovery evidence
+        if: always() && steps.build.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packaged-restore-debian13-${{ matrix.arch }}
+          path: ${{ runner.temp }}/packaged-restore
+          retention-days: 14
+          if-no-files-found: error

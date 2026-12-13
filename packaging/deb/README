@@ -1,6 +1,8 @@
-Building Debian and Ubuntu Packages
-----------------------------------
-YOU MUST RUN ./packaging/amanda/deb/buildpkg TO BUILD DEBIAN PACKAGES.
+Historical vendor packages
+--------------------------
+This directory contains the amanda-backup-client and amanda-backup-server
+package recipes. For the Debian 13 common, client and server packages built
+in CI, follow the local instructions in tests/restore/README.md.
 
 dpkg produced packages do not include information about the release they are
 intended to run on (e.g. Debian Sarge, or Ubuntu Intrepid).  The packaging
@@ -21,4 +23,4 @@ while the server subdirectory builds a server with a built-in client.
 
 Each package is built separately.  Common code is in packaging/common/
 
-YOU MUST RUN ./packaging/amanda/deb/buildpkg TO BUILD DEBIAN PACKAGES.
+Use ./packaging/deb/buildpkg for the vendor packages described here.

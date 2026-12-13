@@ -2,8 +2,8 @@
 # Run inside a disposable Debian-family guest with the backup user and Debian paths.
 set -Eeuo pipefail
 export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
-mode=${1:?Specify distro, candidate or source}
-case "$mode" in distro|candidate|source) ;; *) exit 2;; esac
+mode=${1:?Specify distro, candidate, packaged or source}
+case "$mode" in distro|candidate|packaged|source) ;; *) exit 2;; esac
 [[ $EUID = 0 ]] || { echo "Run inside the lab VM as root" >&2; exit 2; }
 lab=/var/lib/amanda-revival
 install -d -m 0755 "$lab"
@@ -32,12 +32,13 @@ check "Guest and package provenance"
   cat /etc/os-release
   echo "mode=$mode"
   dpkg --print-architecture
-  if [[ "$mode" = source ]]; then printf 'source_rev=%s\n' "${AMANDA_SOURCE_SHA:?missing source revision}"; fi
+  if [[ "$mode" = source || "$mode" = packaged ]]; then printf 'source_rev=%s\n' "${AMANDA_SOURCE_SHA:?missing source revision}"; fi
   if [[ "$mode" != source ]]; then dpkg-query -W -f='${Package}\t${Version}\t${Architecture}\n' amanda-server amanda-common amanda-client; fi
   amadmin --version
   sha256sum "$(command -v amadmin)" "$(command -v amdump)" "$(command -v amfetchdump)"
 } > evidence/environment.txt
 if [[ "$mode" = candidate ]]; then cp "$lab/artifacts.sha256" evidence/; fi
+if [[ "$mode" = packaged ]]; then cp -a "$lab/package-verification" evidence/; fi
 pass
 check "Seed real files and independent expected manifest"
 install -d -m 0755 "$src/nested dir" "$src/empty dir"
