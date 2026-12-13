@@ -5,6 +5,7 @@ export DEB_BUILD_MAINT_OPTIONS = hardening=+all
 private_libdir = /usr/lib/$(DEB_HOST_MULTIARCH)/amanda
 client = debian/amanda-client
 common = debian/amanda-common
+server = debian/amanda-server
 
 %:
 	dh $@
@@ -22,26 +23,21 @@ override_dh_auto_configure:
 		--with-index-server=localhost --with-amandahosts \
 		--enable-s3-device --enable-manpage-build --disable-installperms --disable-static
 
-# Isolated build/test logs belong to the build account. The packaged services
-# create their own log directory during configuration on the target.
-override_dh_auto_test:
-	dh_auto_test -- AMANDA_DBGDIR=$(CURDIR)/debian/test-logs
-
 execute_after_dh_auto_install:
 	find debian/tmp -name '*.la' -delete
 	mv debian/tmp/etc/amanda/amanda-security.conf debian/tmp/etc/amanda-security.conf
 	printf '%s\n' 'amgtar:gnutar_path=/usr/bin/tar' 'runtar:gnutar_path=/usr/bin/tar' >> debian/tmp/etc/amanda-security.conf
 	# The same xinetd sample is already shipped under /usr/share/amanda/example.
-	rm -f debian/tmp/etc/xinetd.d/xinetd.amandaclient
+	rm -f debian/tmp/etc/xinetd.d/xinetd.amandaclient debian/tmp/etc/xinetd.d/xinetd.amandaserver
 
 execute_after_dh_fixperms:
-	chown backup:backup $(common)/etc/amandahosts $(client)/var/lib/amanda/gnutar-lists
+	chown backup:backup $(common)/etc/amandahosts $(client)/var/lib/amanda/gnutar-lists $(server)/etc/amanda
 	chmod 0600 $(common)/etc/amandahosts
-	chmod 0750 $(client)/var/lib/amanda/gnutar-lists
+	chmod 0750 $(client)/var/lib/amanda/gnutar-lists $(server)/etc/amanda
 	chgrp backup $(common)/usr/lib/amanda/ambind \
-		$(addprefix $(client)/usr/lib/amanda/,calcsize killpgrp rundump runtar application/amgtar application/ambsdtar application/amstar)
+		$(addprefix $(client)/usr/lib/amanda/,calcsize killpgrp rundump runtar application/amgtar application/amstar)
 	chmod 4750 $(common)/usr/lib/amanda/ambind \
-		$(addprefix $(client)/usr/lib/amanda/,calcsize killpgrp rundump runtar application/amgtar application/ambsdtar application/amstar)
+		$(addprefix $(client)/usr/lib/amanda/,calcsize killpgrp rundump runtar application/amgtar application/amstar)
 
 override_dh_perl:
 	dh_perl $(private_libdir)/perl

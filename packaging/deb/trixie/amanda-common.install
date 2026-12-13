@@ -9,6 +9,7 @@ usr/lib/amanda/chunker
 usr/lib/amanda/ndmjob
 usr/lib/amanda/noop
 usr/lib/amanda/restore
+usr/lib/amanda/rest-server
 usr/lib/amanda/senddiscover
 usr/lib/amanda/teecount
 usr/sbin/amaddclient

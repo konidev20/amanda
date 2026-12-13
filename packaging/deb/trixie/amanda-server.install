@@ -32,5 +32,4 @@ usr/sbin/amstatus
 usr/sbin/amtape
 usr/sbin/amtapetype
 usr/sbin/amtoc
-usr/lib/amanda/rest-server
 usr/share/amanda/template.d

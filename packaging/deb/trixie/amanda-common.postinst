@@ -4,7 +4,7 @@ if [ "$1" = configure ]; then
     # The backup account is provided by Debian's base-passwd.
     install -d -o backup -g backup -m 0750 /var/lib/amanda /var/log/amanda
     if [ ! -e /var/lib/amanda/amandates ]; then
-        install -o backup -g backup -m 0640 /dev/null /var/lib/amanda/amandates
+        runuser -u backup -- sh -c 'umask 027; touch /var/lib/amanda/amandates'
     fi
     if [ ! -e /var/backups/.amandahosts ] && [ ! -L /var/backups/.amandahosts ]; then
         ln -s /etc/amandahosts /var/backups/.amandahosts
