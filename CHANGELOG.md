@@ -43,6 +43,7 @@ The Amanda 3.5 and 3.6 development branches have been consolidated into a single
 
 ### Fixed
 
+- Preserve the site’s Amanda inetd configuration during Debian 13 package upgrades, including disabled and deliberately absent entries.
 - Debian package architecture and library paths now come from dpkg's host architecture and multiarch tuple.
 - Corrected a const qualifier in `runtar` that prevented compilation with GCC 14.
 - Corrected the taper's no-space completion callback and removed a premature severity import in Tapelist that could make `amdump` report a failed run.

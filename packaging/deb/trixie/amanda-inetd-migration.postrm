@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+case "$1" in
+    remove|purge)
+        rm -f /var/lib/amanda-inetd-migration/before /var/lib/amanda-inetd-migration/link /var/lib/amanda-inetd-migration/reload
+        # A conflict copy kept for an administrator is intentionally retained.
+        if [ -d /var/lib/amanda-inetd-migration ]; then
+            rmdir --ignore-fail-on-non-empty /var/lib/amanda-inetd-migration
+        fi
+        ;;
+esac
+#DEBHELPER#

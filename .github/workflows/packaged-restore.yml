@@ -65,7 +65,7 @@ jobs:
           harness="$RUNNER_TEMP/restore-harness"
           mkdir -p "$harness/guest" "$RUNNER_TEMP/package-upgrade"
           cp tests/restore/{install-and-test-debs.sh,upgrade-and-test-debs.sh} "$harness/"
-          cp tests/restore/guest/{install-debs.sh,manifest.py,sanity.sh} "$harness/guest/"
+          cp tests/restore/guest/{inetd-peer.sh,inetd-upgrade-state.sh,install-debs.sh,manifest.py,sanity.sh,verify-remote.py} "$harness/guest/"
           for reader in packaged-restore package-upgrade; do
             docker run --detach --name "$reader" --shm-size=256m \
               --mount "type=bind,src=$RUNNER_TEMP/packaged-restore/packages,dst=/packages,readonly" \
@@ -85,6 +85,65 @@ jobs:
           set -euo pipefail
           docker exec package-upgrade /restore/upgrade-and-test-debs.sh /packages "$EXPECTED_SHA" "$EXPECTED_ARCH" \
             2>&1 | tee "$RUNNER_TEMP/package-upgrade/upgrade.log"
+
+      - name: Check remote client access across enabled, disabled and absent inetd upgrades
+        id: inetd
+        if: ${{ !cancelled() && steps.readers.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/package-inetd"
+          mkdir -p "$out"
+          docker network create inetd-lab
+          peer=inetd-peer
+          harness="type=bind,src=$RUNNER_TEMP/restore-harness/guest,dst=/harness,readonly"
+          docker run --detach --name "$peer" --hostname "$peer" --network inetd-lab \
+            --mount "$harness" debian:13 sleep infinity
+          docker exec "$peer" /harness/inetd-peer.sh install "$EXPECTED_ARCH" 2>&1 | tee "$out/peer-install.log"
+          for state in enabled disabled off absent; do
+            reader="inetd-$state"
+            mkdir "$out/$state"
+            docker run --detach --name "$reader" --hostname "$reader" --network inetd-lab \
+              --mount "$harness" --mount "type=bind,src=$RUNNER_TEMP/packaged-restore/packages,dst=/packages,readonly" \
+              debian:13 sleep infinity
+            # Debian container images suppress service starts/reloads by default.
+            # Exercise normal maintainer-script service management in this reader.
+            docker exec "$reader" rm -f /usr/sbin/policy-rc.d
+            args=("$state" "$peer" /packages "$EXPECTED_SHA" "$EXPECTED_ARCH")
+            probe=$state
+            if [[ $state == off ]]; then probe=disabled; fi
+            docker exec "$reader" /harness/inetd-upgrade-state.sh prepare "${args[@]}" \
+              2>&1 | tee "$out/$state/prepare.log"
+            docker exec "$peer" /harness/inetd-peer.sh probe "$probe" "$reader" \
+              2>&1 | tee "$out/$state/peer-before.log"
+            docker exec "$reader" /harness/inetd-upgrade-state.sh upgrade "${args[@]}" \
+              2>&1 | tee "$out/$state/upgrade.log"
+            docker exec "$peer" /harness/inetd-peer.sh probe "$probe" "$reader" \
+              2>&1 | tee "$out/$state/peer-after.log"
+          done
+
+      - name: Collect inetd configuration and package transactions for each client
+        if: always() && steps.inetd.outcome != 'skipped'
+        run: |
+          set -euo pipefail
+          for state in enabled disabled off absent; do
+            reader="inetd-$state"
+            if [[ $(docker inspect -f '{{.State.Running}}' "$reader" 2>/dev/null) != true ]]; then continue; fi
+            dest="$RUNNER_TEMP/package-inetd/$state"
+            for evidence in inetd-upgrade package-verification; do
+              if docker exec "$reader" test -d "/var/lib/amanda-revival/$evidence"; then
+                docker cp "$reader:/var/lib/amanda-revival/$evidence" "$dest/"
+              fi
+            done
+          done
+
+      - name: Upload remote client and inetd upgrade evidence
+        if: always() && steps.inetd.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-inetd-debian13-${{ matrix.arch }}
+          path: ${{ runner.temp }}/package-inetd
+          retention-days: 14
+          if-no-files-found: error
 
       - name: Collect installation, upgrade and restore evidence
         if: always() && steps.build.outcome != 'skipped'

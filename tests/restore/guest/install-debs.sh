@@ -21,17 +21,18 @@ cp "$artifacts"/{revision.txt,SHA256SUMS} "$evidence/"
 cd "$artifacts"
 shopt -s nullglob
 debs=(*.deb)
-[[ ${#debs[@]} == 3 ]] || { echo "Expected three local Amanda packages" >&2; exit 1; }
+runtime=(amanda-common amanda-client amanda-server)
+names=("${runtime[@]}" amanda-inetd-migration)
+[[ ${#debs[@]} == ${#names[@]} ]] || { echo "Expected the three runtime packages and amanda-inetd-migration" >&2; exit 1; }
 # Compare the complete transfer, including the exact filenames and count.
 diff -u <(sort SHA256SUMS) <(sha256sum -- "${debs[@]}" | sort)
 
-names=(amanda-common amanda-client amanda-server)
 declare -A versions
 files=$(mktemp -d)
 trap 'rm -rf -- "$files"' EXIT
 for deb in "${debs[@]}"; do
     package=$(dpkg-deb -f "$deb" Package)
-    case "$package" in amanda-common|amanda-client|amanda-server) ;; *) echo "Unexpected package: $package" >&2; exit 1;; esac
+    case "$package" in amanda-common|amanda-client|amanda-server|amanda-inetd-migration) ;; *) echo "Unexpected package: $package" >&2; exit 1;; esac
     [[ -z ${versions[$package]:-} && $(dpkg-deb -f "$deb" Architecture) == "$arch" ]]
     [[ $(dpkg-deb -f "$deb" X-Amanda-Source-Revision) == "$revision" ]]
     versions[$package]=$(dpkg-deb -f "$deb" Version)
@@ -44,8 +45,14 @@ for package in "${names[@]}"; do
     status=$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null || true)
     if [[ $mode == fresh ]]; then
         if [[ $status == installed ]]; then
-            echo "Use a clean runtime. Found installed package $package." >&2
+            echo "Unexpected preinstalled package $package." >&2
             exit 1
+        fi
+    elif [[ $package == amanda-inetd-migration ]]; then
+        # The disabled-listener scenario installs the helper before the site edit.
+        if [[ $status == installed ]]; then
+            identity=$(dpkg-query -W -f='${Version} ${Architecture} ${X-Amanda-Source-Revision}' "$package")
+            [[ $identity == "${versions[$package]} $arch $revision" ]]
         fi
     else
         [[ $status == installed ]] || { echo "Missing configured Debian package: $package" >&2; exit 1; }
@@ -76,7 +83,7 @@ fi
 (( rc == 0 )) || exit "$rc"
 
 if [[ $mode == upgrade ]]; then
-    for package in "${names[@]}"; do
+    for package in "${runtime[@]}"; do
         # Require exactly one replacement from the recorded Debian version, with no reinstall or removal.
         awk -v pkg="$package:$arch" -v old="${previous[$package]}" -v new="${versions[$package]}" '
             $4 == pkg && $3 == "upgrade" { count++; if ($5 != old || $6 != new) bad=1 }
@@ -111,7 +118,7 @@ verify_executable() {
     done
     # The client and daemon are internal executables outside PATH.
     for suffix in /application/amgtar /amandad; do
-        internal=$(dpkg-query -L "${names[@]}" | awk -v suffix="$suffix" '$0 ~ "^/usr/lib" && $0 ~ (suffix "$") {print}')
+        internal=$(dpkg-query -L "${runtime[@]}" | awk -v suffix="$suffix" '$0 ~ "^/usr/lib" && $0 ~ (suffix "$") {print}')
         verify_executable "$internal"
     done
 } > "$evidence/executables.tsv"
