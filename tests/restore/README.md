@@ -31,7 +31,7 @@ The catalog should show a level 0 on LAB-01 and a level 1 on LAB-02. To remove t
 - The level-1 image applies on top of that verified full restore. An appended file, a new file, a renamed file and a deletion must all match the second manifest. Spaced and UTF-8 names and an empty directory are included.
 - GNU tar must reject a copy truncated inside a data member. The manifest comparison must detect bytes deliberately appended to a restored file.
 
-GitHub Actions runs the same source build and restore checks on pull requests to `main` and pushes to `main`. The hosts use native amd64 and arm64 runners with a disposable Debian 13 environment. Each job tests the revision checked out for its event. Download the per-architecture evidence from the workflow run to investigate a failure. For these checks, virtual tapes and synthetic files supply all test data.
+GitHub Actions runs the same source build and restore checks on pull requests to `main` and pushes to `main`. The hosts use native amd64 and arm64 runners with a disposable Debian 13 environment. Each job tests the revision checked out for its event, then verifies the fixture checksums and restores both levels from virtual tapes written by Debian’s Amanda 3.5.1 and 3.5.4 packages. Download the per-architecture evidence from the workflow run to investigate a failure. For these checks, virtual tapes and synthetic files supply all test data.
 
 ## Compare a distribution or package build
 

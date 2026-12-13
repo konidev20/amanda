@@ -37,29 +37,45 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/restore-results"
-          docker run --name amanda-restore --shm-size=256m \
+          docker run --detach --name amanda-restore --shm-size=256m \
             --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/checkout,readonly" \
-            --env EXPECTED_ARCH --env EXPECTED_SHA="$GITHUB_SHA" \
-            debian:13 bash -euc '
-              test "$(dpkg --print-architecture)" = "$EXPECTED_ARCH"
-              apt-get -q update
-              DEBIAN_FRONTEND=noninteractive apt-get -qy install --no-install-recommends sudo git ca-certificates
-              useradd -m -s /bin/bash builder
-              echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/restore-builder
-              chmod 0440 /etc/sudoers.d/restore-builder
-              cp -a /checkout /home/builder/src
-              chown -R builder:builder /home/builder/src
-              cd /home/builder/src
-              test "$(sudo -Hu builder git rev-parse HEAD)" = "$EXPECTED_SHA"
-              exec sudo -Hu builder tests/restore/build-and-test.sh "$PWD"
-            ' 2>&1 | tee "$RUNNER_TEMP/restore-results/console.log"
+            --env EXPECTED_ARCH --env EXPECTED_SHA="$GITHUB_SHA" debian:13 sleep infinity
+          docker exec -i amanda-restore bash -eu <<'GUEST' 2>&1 | tee "$RUNNER_TEMP/restore-results/console.log"
+          test "$(dpkg --print-architecture)" = "$EXPECTED_ARCH"
+          apt-get -q update
+          DEBIAN_FRONTEND=noninteractive apt-get -qy install --no-install-recommends sudo git ca-certificates
+          useradd -m -s /bin/bash builder
+          echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/restore-builder
+          chmod 0440 /etc/sudoers.d/restore-builder
+          cp -a /checkout /home/builder/src
+          chown -R builder:builder /home/builder/src
+          cd /home/builder/src
+          test "$(sudo -Hu builder git rev-parse HEAD)" = "$EXPECTED_SHA"
+          exec sudo -Hu builder tests/restore/build-and-test.sh "$PWD"
+          GUEST
 
-      - name: Collect build logs and recovery manifests
+      - name: Restore historical Debian 3.5.1 and 3.5.4 media with this build
+        run: |
+          set -euo pipefail
+          docker exec -i -w /home/builder/src/tests/restore/fixtures amanda-restore bash -eu <<'GUEST' 2>&1 | tee "$RUNNER_TEMP/restore-results/historical.log"
+          sha256sum --strict --check SHA256SUMS
+          while read -r _ capture; do
+            ../guest/replay-media.sh "$capture" </dev/null
+          done < SHA256SUMS
+          GUEST
+
+      - name: Collect available build logs and recovery manifests
         if: ${{ always() && steps.restore.outcome != 'skipped' }}
         run: |
-          results="$RUNNER_TEMP/restore-results"
-          docker cp amanda-restore:/var/lib/amanda-revival/build-logs - > "$results/build-logs.tar"
-          docker cp amanda-restore:/var/lib/amanda-revival/latest/evidence - > "$results/restore-evidence.tar"
+          if [[ $(docker inspect -f '{{.State.Running}}' amanda-restore 2>/dev/null) == true ]]; then
+            docker exec amanda-restore bash -ec '
+              shopt -s nullglob
+              if [[ -d /var/lib/amanda-revival ]]; then cd /var/lib/amanda-revival; fi
+              paths=(run-*/evidence run-*/log/log.* run-*/log/amdump*)
+              if [[ -d build-logs ]]; then paths+=(build-logs); fi
+              tar -czf - --files-from /dev/null "${paths[@]}"
+            ' > "$RUNNER_TEMP/restore-results/evidence.tar.gz"
+          fi
 
       - name: Upload restore evidence
         if: ${{ always() && steps.restore.outcome != 'skipped' }}
