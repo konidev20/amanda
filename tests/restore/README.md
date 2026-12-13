@@ -52,6 +52,31 @@ tar -tzf evidence.tar.gz | grep -E 'level[01][.](expected|actual)[.]json$'
 
 Run the command on an amd64 host for native amd64 coverage or on an arm64 host for native arm64 coverage. GitHub Actions runs both architectures for pull requests and pushes to `main`. The PR jobs exercise GitHub’s test merge commit. The push jobs exercise the commit on `main`. Each job uploads `packaged-restore-debian13-amd64` or `packaged-restore-debian13-arm64`, with the packages and checksums under `packages/` plus the build log, restore log and evidence archive.
 
+## Test an in-place upgrade from Debian 13
+
+From a full checkout with tags, run the following command on an amd64 or arm64 host with Git, Vagrant 2.4+ and VirtualBox. The builder and reader each use two virtual CPUs and 2 GiB of memory and run sequentially. The guests need network access to Debian’s package mirrors.
+
+```sh
+./tests/restore/run-package-vagrant.sh --upgrade
+```
+
+The builder produces the three fork packages from committed HEAD. The reader starts with Debian 13’s `amanda-common`, `amanda-client` and `amanda-server`. It creates a site configuration and writes two virtual tapes, first a full backup and then a level-1 incremental containing additions, a rename, a change and a deletion. It upgrades those three installed packages in one APT transaction. The test chooses dpkg’s keep-local-configuration policy (`--force-confold`).
+
+The upgraded reader must find the original disk and both backup levels in the existing catalog. It fetches the full image from the first volume, restores it into an empty directory, then applies the incremental from the second volume. The restored trees must match the corresponding manifests recorded before each backup. The test compares the site’s `amanda.conf` and `disklist`, locally edited `/etc/amandahosts`, `/etc/amanda-security.conf` and `/etc/xinetd.d/amanda`, and their permissions and ownership. It also compares the tapelist, indexes, curinfo, dump logs, `amandates`, GNU tar lists and original virtual volumes. The live source, previous extraction and staging copies are removed before the upgraded reader runs.
+
+The runner prints a directory under `tests/restore/results/package-upgrade-*/` containing `debs/`, `build.log`, `restore.log` and `evidence.tar.gz`. From that directory you can inspect the exact package transitions and the result:
+
+```sh
+tar -xzOf evidence.tar.gz package-verification/transaction.log | grep ' upgrade amanda-'
+tar -xzOf evidence.tar.gz upgrade/checks.tsv
+tar -xzOf evidence.tar.gz upgrade/after/catalog.rows
+tar -xzOf evidence.tar.gz upgrade/result
+```
+
+**Network listener caveat.** Debian 13’s outgoing `amanda-common` removes the active Amanda entry from `/etc/inetd.conf` during the upgrade. The fork packages leave that entry absent. Sites using inetd should save their entry before upgrading, review and restore their intended service settings afterward, and test a remote client. The drill uses local authentication for its restores and records the observed entries in `upgrade/{before,after}/inetd-amanda.txt`. [Debian’s outgoing maintainer script](https://sources.debian.org/src/amanda/1%3A3.5.4-2/debian/amanda-common.prerm/)
+
+GitHub Actions runs the same upgrade on native Debian 13 amd64 and arm64 environments. Download `package-upgrade-debian13-amd64` or `package-upgrade-debian13-arm64` for the log and evidence. Paths inside the CI evidence archive start with `var/lib/amanda-revival/`. The matching `packaged-restore-debian13-*` artifact contains the tested binaries and their checksums.
+
 ## Compare a distribution or package build
 
 ```sh

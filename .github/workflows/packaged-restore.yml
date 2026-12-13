@@ -58,32 +58,50 @@ jobs:
           BUILD
           docker cp package-builder:/home/builder/debs/. "$results/packages"
 
+      - name: Start separate Debian 13 readers for fresh install and upgrade
+        id: readers
+        run: |
+          set -euo pipefail
+          harness="$RUNNER_TEMP/restore-harness"
+          mkdir -p "$harness/guest" "$RUNNER_TEMP/package-upgrade"
+          cp tests/restore/{install-and-test-debs.sh,upgrade-and-test-debs.sh} "$harness/"
+          cp tests/restore/guest/{install-debs.sh,manifest.py,sanity.sh} "$harness/guest/"
+          for reader in packaged-restore package-upgrade; do
+            docker run --detach --name "$reader" --shm-size=256m \
+              --mount "type=bind,src=$RUNNER_TEMP/packaged-restore/packages,dst=/packages,readonly" \
+              --mount "type=bind,src=$harness,dst=/restore,readonly" debian:13 sleep infinity
+          done
+
       - name: Install the built packages and restore full and incremental backups
         run: |
           set -euo pipefail
-          results="$RUNNER_TEMP/packaged-restore"
-          docker run --detach --name package-reader --shm-size=256m \
-            --mount "type=bind,src=$results/packages,dst=/packages,readonly" debian:13 sleep infinity
-          docker exec package-reader mkdir -p /restore/guest
-          docker cp tests/restore/install-and-test-debs.sh package-reader:/restore/
-          for file in tests/restore/guest/{sanity.sh,manifest.py}; do
-            docker cp "$file" package-reader:/restore/guest/
-          done
-          docker exec package-reader /restore/install-and-test-debs.sh /packages "$EXPECTED_SHA" "$EXPECTED_ARCH" \
-            2>&1 | tee "$results/restore.log"
+          docker exec packaged-restore /restore/install-and-test-debs.sh /packages "$EXPECTED_SHA" "$EXPECTED_ARCH" \
+            2>&1 | tee "$RUNNER_TEMP/packaged-restore/restore.log"
 
-      - name: Collect package installation and restore evidence
+      - name: Upgrade Debian's Amanda packages and restore their existing full and incremental backups
+        id: upgrade
+        if: ${{ !cancelled() && steps.readers.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          docker exec package-upgrade /restore/upgrade-and-test-debs.sh /packages "$EXPECTED_SHA" "$EXPECTED_ARCH" \
+            2>&1 | tee "$RUNNER_TEMP/package-upgrade/upgrade.log"
+
+      - name: Collect installation, upgrade and restore evidence
         if: always() && steps.build.outcome != 'skipped'
         run: |
-          if [[ $(docker inspect -f '{{.State.Running}}' package-reader 2>/dev/null) == true ]]; then
-            docker exec -w / package-reader bash -ec '
+          rc=0
+          for reader in packaged-restore package-upgrade; do
+            if [[ $(docker inspect -f '{{.State.Running}}' "$reader" 2>/dev/null) != true ]]; then continue; fi
+            docker exec -w / "$reader" bash -ec '
               shopt -s nullglob
               lab=var/lib/amanda-revival
               paths=("$lab"/package-verification* "$lab"/run-*/evidence "$lab"/run-*/log/log.* "$lab"/run-*/log/amdump*
                      var/log/dpkg.log* var/log/apt/history.log*)
+              if [[ -d $lab/upgrade ]]; then paths+=("$lab/upgrade" var/log/amanda/Revival-*); fi
               tar -czf - --files-from /dev/null "${paths[@]}"
-            ' > "$RUNNER_TEMP/packaged-restore/evidence.tar.gz"
-          fi
+            ' > "$RUNNER_TEMP/$reader/evidence.tar.gz" || rc=1
+          done
+          exit "$rc"
 
       - name: Upload packages, checksums and recovery evidence
         if: always() && steps.build.outcome != 'skipped'
@@ -91,5 +109,14 @@ jobs:
         with:
           name: packaged-restore-debian13-${{ matrix.arch }}
           path: ${{ runner.temp }}/packaged-restore
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload distribution upgrade and recovery evidence
+        if: always() && steps.upgrade.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-upgrade-debian13-${{ matrix.arch }}
+          path: ${{ runner.temp }}/package-upgrade
           retention-days: 14
           if-no-files-found: error

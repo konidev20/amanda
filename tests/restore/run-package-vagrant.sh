@@ -2,6 +2,17 @@
 # Build .debs from committed HEAD and restore with them in a separate VM.
 set -euo pipefail
 cd "$(dirname "$0")"
+mode=fresh
+entry=install-and-test-debs.sh
+prefix=package
+if [[ $# == 1 && $1 == --upgrade ]]; then
+    mode=upgrade
+    entry=upgrade-and-test-debs.sh
+    prefix=package-upgrade
+elif [[ $# != 0 ]]; then
+    echo "Usage: $0 [--upgrade]" >&2
+    exit 2
+fi
 case "${AMANDA_ARCH:-$(uname -m)}" in
     arm64|aarch64) export AMANDA_ARCH=arm64 ;;
     amd64|x86_64) export AMANDA_ARCH=amd64 ;;
@@ -12,7 +23,7 @@ if [[ $(git rev-parse --is-shallow-repository) == true ]]; then
     exit 2
 fi
 mkdir -p results
-out=$(mktemp -d "$PWD/results/package-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXXXX")
+out=$(mktemp -d "$PWD/results/$prefix-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXXXX")
 echo "Host packages and evidence: $out"
 tmp=$(mktemp -d)
 # A private per-run machine index guarantees a fresh runtime and confines cleanup.
@@ -42,8 +53,8 @@ AMANDA_SOURCE_SHA=$(git bundle list-heads "$AMANDA_SOURCE_BUNDLE" HEAD | cut -d'
 export AMANDA_SOURCE_SHA
 root=$(git rev-parse --show-toplevel)
 git -C "$root" archive -o "$tmp/harness.tar" "$AMANDA_SOURCE_SHA" \
-    tests/restore/install-and-test-debs.sh tests/restore/guest/sanity.sh tests/restore/guest/manifest.py
-echo "Testing $AMANDA_SOURCE_SHA on Debian 13 $AMANDA_ARCH"
+    "tests/restore/$entry" tests/restore/guest/{install-debs.sh,sanity.sh,manifest.py}
+echo "Testing $mode install of $AMANDA_SOURCE_SHA on Debian 13 $AMANDA_ARCH"
 
 vagrant up package-builder --provider="$provider" --provision 2>&1 | tee "$out/build.log"
 vagrant ssh package-builder -c 'tar -C /var/tmp/amanda-debs -cf - .' > "$tmp/debs.tar"
@@ -61,13 +72,24 @@ vagrant ssh package-reader -c "
     mkdir amanda-debs
     tar -xf /tmp/amanda-debs.tar -C amanda-debs
     tar -xf /tmp/amanda-harness.tar
-    sudo tests/restore/install-and-test-debs.sh amanda-debs $AMANDA_SOURCE_SHA $AMANDA_ARCH" \
+    sudo tests/restore/$entry amanda-debs $AMANDA_SOURCE_SHA $AMANDA_ARCH" \
     2>&1 | tee "$out/restore.log" || restore_status=$?
-if ! vagrant ssh package-reader -c 'sudo tar -C /var/lib/amanda-revival -czf - package-verification latest/evidence latest/log' > "$out/evidence.tar.gz"; then
+evidence_paths=(package-verification latest/evidence)
+if [[ $mode == upgrade ]]; then
+    evidence_paths+=(upgrade)
+else
+    evidence_paths+=(latest/log)
+fi
+if ! vagrant ssh package-reader -c "sudo tar -C /var/lib/amanda-revival -czf - ${evidence_paths[*]}" > "$out/evidence.tar.gz"; then
     echo "Could not collect all recovery evidence; inspect $out/restore.log" >&2
     [[ $restore_status != 0 ]] || exit 1
 fi
 [[ $restore_status == 0 ]] || exit "$restore_status"
 tar -xzOf "$out/evidence.tar.gz" latest/evidence/result | grep -qx PASS
-tar -xzOf "$out/evidence.tar.gz" latest/evidence/environment.txt | grep -Fxq "source_rev=$AMANDA_SOURCE_SHA"
+if [[ $mode == upgrade ]]; then
+    tar -xzOf "$out/evidence.tar.gz" upgrade/result | grep -qx PASS
+    tar -xzOf "$out/evidence.tar.gz" package-verification/revision.txt | grep -Fxq "$AMANDA_SOURCE_SHA"
+else
+    tar -xzOf "$out/evidence.tar.gz" latest/evidence/environment.txt | grep -Fxq "source_rev=$AMANDA_SOURCE_SHA"
+fi
 echo "PASS. Packages and recovery evidence are in $out"
