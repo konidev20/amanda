@@ -29,8 +29,10 @@ failed=0
 for vm in "$@"; do
     mkdir "$out/$vm"
     if vagrant up "$vm" --provider="${VAGRANT_DEFAULT_PROVIDER:-virtualbox}" --provision 2>&1 | tee "$out/$vm/provision.log"; then
-        if vagrant ssh "$vm" -c 'sudo tar -C /var/lib/amanda-revival/latest -czf - evidence config-name' > "$out/$vm/evidence.tar.gz" &&
-           tar -xzOf "$out/$vm/evidence.tar.gz" evidence/result | grep -qx PASS; then
+        archive="$out/$vm/evidence.tar.gz"
+        if vagrant ssh "$vm" -c 'sudo tar -C /var/lib/amanda-revival/latest -czf - evidence config-name' > "$archive" &&
+           tar -xzOf "$archive" evidence/result | grep -qx PASS &&
+           { [[ "$vm" != source ]] || tar -xzOf "$archive" evidence/environment.txt | grep -Fxq "source_rev=$AMANDA_SOURCE_SHA"; }; then
             printf '%s\tPASS\n' "$vm" | tee -a "$out/summary.tsv"
         else
             printf '%s\tEVIDENCE-ERROR\n' "$vm" | tee -a "$out/summary.tsv"
