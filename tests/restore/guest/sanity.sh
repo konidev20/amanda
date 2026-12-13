@@ -2,8 +2,8 @@
 # Run inside a disposable Debian-family guest with the backup user and Debian paths.
 set -Eeuo pipefail
 export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
-mode=${1:?Specify distro, candidate, packaged or source}
-case "$mode" in distro|candidate|packaged|source) ;; *) exit 2;; esac
+mode=${1:?Specify distro, upgrade-writer, candidate, packaged or source}
+case "$mode" in distro|upgrade-writer|candidate|packaged|source) ;; *) exit 2;; esac
 [[ $EUID = 0 ]] || { echo "Run inside the lab VM as root" >&2; exit 2; }
 lab=/var/lib/amanda-revival
 install -d -m 0755 "$lab"
@@ -55,7 +55,17 @@ chown -R backup:backup "$src"
 python3 "$oracle" "$src" > evidence/level0.expected.json
 pass
 check "Create local-auth DLE, two-slot disk changer and holding disk"
-install -d -o backup -g backup -m 0750 "$run"/{state,tapes,tapes/slot1,tapes/slot2,holding,index,info,log}
+state=$run/state
+info=$run/info
+index=$run/index
+log=$run/log
+if [[ $mode == upgrade-writer ]]; then
+    state=/var/lib/amanda/$name
+    info=$state/curinfo
+    index=$state/index
+    log=/var/log/amanda/$name
+fi
+install -d -o backup -g backup -m 0750 "$run"/{tapes,tapes/slot1,tapes/slot2,holding} "$state" "$info" "$index" "$log"
 cat > "$config/amanda.conf" <<CONF
 org "Amanda revival lab"
 dumpuser "backup"
@@ -71,10 +81,10 @@ define policy $name {
 labelstr "^LAB-[0-9][0-9]$"
 tapetype LAB-TAPE
 tpchanger "chg-disk:$run/tapes"
-tapelist "$run/state/tapelist"
-infofile "$run/info"
-logdir "$run/log"
-indexdir "$run/index"
+tapelist "$state/tapelist"
+infofile "$info"
+logdir "$log"
+indexdir "$index"
 holdingdisk hd {
   directory "$run/holding"
   use 32 MB
