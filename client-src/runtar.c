@@ -54,7 +54,6 @@ main(
 {
 #ifdef GNUTAR
     int i;
-    char **j;
     char *e;
     char *dbf;
     char *cmdline;
@@ -245,7 +244,7 @@ bool
 check_whitelist(
     gchar* option)
 {
-    char** i;
+    const char **i;
 
     for(i=whitelisted_args; *i; i++) {
 	/* match exact option (e.g. "--file") or option=value (e.g. "--file=foo") */
