@@ -55,7 +55,14 @@ case $1 in
         [[ $# == 3 ]] || usage
         address=$(remote_ipv4 "$3")
         # Prove the same target is alive even when its Amanda listener is disabled.
-        ping -4 -n -c 1 -W 3 "$address"
+        # A newly booted guest can lose the first probe during neighbor discovery.
+        for attempt in 1 2 3; do
+            if ping -4 -n -c 1 -W 3 "$address"; then break; fi
+            if [[ $attempt == 3 ]]; then
+                echo "The remote host $address did not answer ping" >&2
+                exit 1
+            fi
+        done
         case $2 in
             enabled)
                 request=(timeout -k 5 45 runuser -u backup -- amservice)

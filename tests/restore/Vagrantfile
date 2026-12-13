@@ -34,8 +34,10 @@ Vagrant.configure("2") do |cfg|
       if %w[package-reader package-peer].include?(name)
         # The remote check uses an isolated VirtualBox switch shared by these two guests.
         if ENV["AMANDA_INETD_NETWORK"]
-          addresses = {"package-reader" => "192.168.58.10", "package-peer" => "192.168.58.11"}
-          vm.vm.network "private_network", ip: addresses.fetch(name), virtualbox__intnet: ENV.fetch("AMANDA_INETD_NETWORK")
+          # Keep the reader's IP/MAC pair stable in the peer's ARP cache when we
+          # replace it with the next scenario's clean VM on this private switch.
+          ip, mac = name == "package-reader" ? ["192.168.58.10", "020000000010"] : ["192.168.58.11", "020000000011"]
+          vm.vm.network "private_network", ip: ip, mac: mac, virtualbox__intnet: ENV.fetch("AMANDA_INETD_NETWORK")
         end
         next
       end
