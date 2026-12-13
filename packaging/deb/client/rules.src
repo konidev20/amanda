@@ -184,7 +184,7 @@ DEVEL_INCLUDE_FILES =  \
 
 ####### dirs file (many are created by make install)
 # etc/amanda
-# usr/lib/%%ARCH%%-linux-gnu/
+# usr/lib/%%MULTIARCH%%/
 # usr/lib/amanda/application
 # usr/share/lintian/overrides
 # usr/share/man/man5

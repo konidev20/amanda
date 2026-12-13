@@ -1,4 +1,4 @@
-amanda-backup-client: binary-or-shlib-defines-rpath usr/lib/%%ARCH%%-linux-gnu/amanda/*
+amanda-backup-client: binary-or-shlib-defines-rpath usr/lib/%%MULTIARCH%%/amanda/*
 amanda-backup-client: binary-or-shlib-defines-rpath amoldrecover amrecover
 
 amanda-backup-client: binary-without-manpage amaespipe
@@ -10,7 +10,7 @@ amanda-backup-client: non-standard-dir-in-var %%LOGDIR%%
 amanda-backup-client: non-standard-dir-perm %%AMANDAHOMEDIR%%/gnutar-lists/ 0770 != 0755
 amanda-backup-client: non-standard-dir-perm %%LOGDIR%%
 amanda-backup-client: package-name-doesnt-match-sonames
-amanda-backup-client: setuid-binary usr/lib/%%ARCH%%-linux-gnu/amanda/calcsize 4750 root/%%AMANDAGROUP%%
-amanda-backup-client: setuid-binary usr/lib/%%ARCH%%-linux-gnu/amanda/killgrp 4750 root/%%AMANDAGROUP%%
-amanda-backup-client: setuid-binary usr/lib/%%ARCH%%-linux-gnu/amanda/rundump 4750 root/%%AMANDAGROUP%%
-amanda-backup-client: setuid-binary usr/lib/%%ARCH%%-linux-gnu/amanda/runtar 4750 root/%%AMANDAGROUP%%
+amanda-backup-client: setuid-binary usr/lib/%%MULTIARCH%%/amanda/calcsize 4750 root/%%AMANDAGROUP%%
+amanda-backup-client: setuid-binary usr/lib/%%MULTIARCH%%/amanda/killgrp 4750 root/%%AMANDAGROUP%%
+amanda-backup-client: setuid-binary usr/lib/%%MULTIARCH%%/amanda/rundump 4750 root/%%AMANDAGROUP%%
+amanda-backup-client: setuid-binary usr/lib/%%MULTIARCH%%/amanda/runtar 4750 root/%%AMANDAGROUP%%
