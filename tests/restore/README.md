@@ -41,9 +41,9 @@ From a full checkout with tags, run the following command with Git, Vagrant 2.4+
 ./tests/restore/run-package-vagrant.sh
 ```
 
-The runner builds the committed checkout in a Debian 13 VM and transfers the resulting `amanda-common`, `amanda-client` and `amanda-server` packages to a separate Debian 13 runtime VM. APT resolves their dependencies from Debian. The runtime checks the package architecture and embedded Git revision and compares the installed Amanda executables with the package contents before running the full and level-1 restore drill described above.
+The runner builds the committed checkout in a Debian 13 VM and transfers the resulting `amanda-common`, `amanda-client`, `amanda-server` and `amanda-inetd-migration` packages to a separate Debian 13 runtime VM. APT resolves their dependencies from Debian. The runtime checks the package architecture and embedded Git revision and compares the installed Amanda executables with the package contents before running the full and level-1 restore drill described above.
 
-The runner prints the path to a new directory under `tests/restore/results/`. It keeps the three `.deb` files, checksums and revision in `debs/`, the two console logs and the recovery evidence. The two VMs run sequentially and the runner removes them on exit. To check the saved packages and find the two restored manifests, run these commands from the printed results directory. On macOS, use `shasum -a 256 -c SHA256SUMS` for the checksum step.
+The runner prints the path to a new directory under `tests/restore/results/`. It keeps the four `.deb` files, checksums and revision in `debs/`, the two console logs and the recovery evidence. The two VMs run sequentially and the runner removes them on exit. To check the saved packages and find the two restored manifests, run these commands from the printed results directory. On macOS, use `shasum -a 256 -c SHA256SUMS` for the checksum step.
 
 ```sh
 (cd debs && sha256sum -c SHA256SUMS)
@@ -60,7 +60,7 @@ From a full checkout with tags, run the following command on an amd64 or arm64 h
 ./tests/restore/run-package-vagrant.sh --upgrade
 ```
 
-The builder produces the three fork packages from committed HEAD. The reader starts with Debian 13’s `amanda-common`, `amanda-client` and `amanda-server`. It creates a site configuration and writes two virtual tapes, first a full backup and then a level-1 incremental containing additions, a rename, a change and a deletion. It upgrades those three installed packages in one APT transaction. The test chooses dpkg’s keep-local-configuration policy (`--force-confold`).
+The builder produces the fork packages from committed HEAD. The reader starts with Debian 13’s `amanda-common`, `amanda-client` and `amanda-server`. It creates a site configuration and writes two virtual tapes, first a full backup and then a level-1 incremental containing additions, a rename, a change and a deletion. APT installs the migration helper and upgrades the three installed packages in one transaction. The test chooses dpkg’s keep-local-configuration policy (`--force-confold`).
 
 The upgraded reader must find the original disk and both backup levels in the existing catalog. It fetches the full image from the first volume, restores it into an empty directory, then applies the incremental from the second volume. The restored trees must match the corresponding manifests recorded before each backup. The test compares the site’s `amanda.conf` and `disklist`, locally edited `/etc/amandahosts`, `/etc/amanda-security.conf` and `/etc/xinetd.d/amanda`, and their permissions and ownership. It also compares the tapelist, indexes, curinfo, dump logs, `amandates`, GNU tar lists and original virtual volumes. The live source, previous extraction and staging copies are removed before the upgraded reader runs.
 
@@ -73,9 +73,34 @@ tar -xzOf evidence.tar.gz upgrade/after/catalog.rows
 tar -xzOf evidence.tar.gz upgrade/result
 ```
 
-**Network listener caveat.** Debian 13’s outgoing `amanda-common` removes the active Amanda entry from `/etc/inetd.conf` during the upgrade. The fork packages leave that entry absent. Sites using inetd should save their entry before upgrading, review and restore their intended service settings afterward, and test a remote client. The drill uses local authentication for its restores and records the observed entries in `upgrade/{before,after}/inetd-amanda.txt`. [Debian’s outgoing maintainer script](https://sources.debian.org/src/amanda/1%3A3.5.4-2/debian/amanda-common.prerm/)
+The drill also compares the original and upgraded Amanda entries in `upgrade/{before,after}/inetd-amanda.txt`. The following remote-access drill exercises the listener itself.
 
 GitHub Actions runs the same upgrade on native Debian 13 amd64 and arm64 environments. Download `package-upgrade-debian13-amd64` or `package-upgrade-debian13-arm64` for the log and evidence. Paths inside the CI evidence archive start with `var/lib/amanda-revival/`. The matching `packaged-restore-debian13-*` artifact contains the tested binaries and their checksums.
+
+## Test remote inetd access across a Debian 13 upgrade
+
+From a full checkout with tags, run the following command on an amd64 or arm64 host with Git, Vagrant 2.4+ and VirtualBox. Allow 4 GiB of guest memory for the two Debian 13 VMs that run together, plus disk space for the builder and access to the Debian mirrors.
+
+```sh
+./tests/restore/run-package-vagrant.sh --inetd-upgrade
+```
+
+The runner builds the packages once, halts the builder and starts a stock Debian Amanda peer. For each row below, it provisions a fresh Debian client and connects the two VMs through a private VirtualBox switch. It exercises the real client before and after upgrading, using the same peer, client address and authorization. It compares the entire `/etc/inetd.conf` byte for byte, including unrelated entries and the custom service arguments.
+
+| Initial Amanda entry | Expected from the peer before and after upgrade |
+| --- | --- |
+| Enabled, with custom spacing and an `amdump`-only service list | Amanda advertises its features and the remote `amgtar` selfcheck succeeds for the test directory over `bsdtcp` on TCP port 10080 |
+| Commented by the administrator with `#` | The client answers ping and refuses the TCP connection |
+| Disabled by `update-inetd` with `#<off>#` | The client answers ping and refuses the TCP connection |
+| Deleted by the administrator | The client answers ping and refuses the TCP connection |
+
+The `#<off>#` case installs the migration helper while the service is still enabled, then disables it before upgrading the remaining packages. This checks that the latest administrator choice wins.
+
+The runner prints the path to `tests/restore/results/inetd-upgrade-*/` and removes its VMs on exit. In the results directory, inspect `enabled/peer-upgrade.log` for the Amanda reply or `off/peer-upgrade.log` for the refusal. Each state has an `evidence.tar.gz` with the before/after configuration and the dpkg transaction. GitHub Actions runs the same cases on native amd64 and arm64. Download `package-inetd-debian13-amd64` or `package-inetd-debian13-arm64` from the workflow run.
+
+For an upgrade using local files, include the matching `amanda-inetd-migration` package alongside the runtime packages. From a directory containing the four built packages, use `sudo apt install ./*.deb`. Debian 13’s outgoing `amanda-common` removes its inetd entry during unpack. The new common package pre-depends on the helper so dpkg can preserve the site’s existing entry before that removal. [Debian maintainer script](https://sources.debian.org/src/amanda/1%3A3.5.4-2/debian/amanda-common.prerm/)
+
+If another process changes overlapping lines during unpack, the helper leaves the live file in place and prints the path to a private `/var/lib/amanda-inetd-migration/inetd.conf.conflict.*` copy. Compare that copy with `/etc/inetd.conf`, reconcile the intended service settings, then reload the running inetd.
 
 ## Compare a distribution or package build
 
@@ -85,7 +110,7 @@ GitHub Actions runs the same upgrade on native Debian 13 amd64 and arm64 environ
 
 The named guests exercise the distribution packages for Debian 13, Debian 12 and Ubuntu 24.04. Each runs separately. Run on an amd64 host and an arm64 host for both native architectures. To select explicitly, set `AMANDA_ARCH=amd64` or `arm64` with a matching provider and box. Use a distinct Vagrant state directory when switching architectures or artifact sets.
 
-To exercise local Debian packages, set `AMANDA_DEB_DIR` to a directory containing matching `amanda-common`, `amanda-client` and `amanda-server` binary packages for the chosen guest. For example:
+To exercise local Debian packages, set `AMANDA_DEB_DIR` to a directory containing matching `amanda-common`, `amanda-client` and `amanda-server` binary packages for the chosen guest. Include the matching `amanda-inetd-migration` when testing fork builds that depend on it. For example:
 
 ```sh
 AMANDA_DEB_DIR=/absolute/path/to/debs ./tests/restore/run-vagrant.sh debian13

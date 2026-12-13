@@ -103,7 +103,8 @@ client=(timeout 45 sudo -u backup /usr/sbin/amservice "-oclient-port=$2" "-ossh-
 printf '<dle>\n<program>APPLICATION</program>\n<backup-program><plugin>amgtar</plugin></backup-program>\n<disk>%s/dle</disk>\n</dle>\n' "$d" |
     "${client[@]}" --features "$4" 127.0.0.1 ssh selfcheck
 PROBE
-    python3 "$(dirname "$0")/verify.py" "$out/$label.expected-noop" "$out/$label.reply" "$tag" | tee "$out/$label.result"
+    python3 "$(dirname "$0")/../guest/verify-remote.py" "$lab_path/dle" "$out/$label.expected-noop" \
+        < "$out/$label.reply" | tee "$out/$label.result"
 }
 direction "$a" "$b" a-to-b "$(tail -1 "$out/b.environment")" "${ports[1]}"
 direction "$b" "$a" b-to-a "$(tail -1 "$out/a.environment")" "${ports[0]}"

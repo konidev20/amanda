@@ -4,6 +4,7 @@ Vagrant.require_version ">= 2.4.0"
 targets = {
   "source" => ["bento/debian-13", "debian", "13"],
   "package-builder" => ["bento/debian-13", "debian", "13"],
+  "package-peer" => ["bento/debian-13", "debian", "13"],
   "package-reader" => ["bento/debian-13", "debian", "13"],
   "debian13" => ["bento/debian-13", "debian", "13"],
   "debian12" => ["bento/debian-12", "debian", "12"],
@@ -30,8 +31,14 @@ Vagrant.configure("2") do |cfg|
         vb.memory = 2048
         vb.cpus = 2
       end
-      # The package reader receives only the built debs and the recovery harness.
-      next if name == "package-reader"
+      if %w[package-reader package-peer].include?(name)
+        # The remote check uses an isolated VirtualBox switch shared by these two guests.
+        if ENV["AMANDA_INETD_NETWORK"]
+          addresses = {"package-reader" => "192.168.58.10", "package-peer" => "192.168.58.11"}
+          vm.vm.network "private_network", ip: addresses.fetch(name), virtualbox__intnet: ENV.fetch("AMANDA_INETD_NETWORK")
+        end
+        next
+      end
       vm.vm.provision "shell", inline: "install -d -m 0755 -o vagrant -g vagrant #{input} #{input}/guest"
       if %w[source package-builder].include?(name)
         if bundle

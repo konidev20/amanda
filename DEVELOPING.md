@@ -80,6 +80,8 @@ To build the Debian packages for the same commit, install them in a clean VM and
 
 To test an in-place upgrade from Debian 13’s packages with pre-existing backups and catalog data, run `./tests/restore/run-package-vagrant.sh --upgrade`. See the [upgrade drill](tests/restore/README.md#test-an-in-place-upgrade-from-debian-13).
 
+To verify remote client access before and after that upgrade, run `./tests/restore/run-package-vagrant.sh --inetd-upgrade`. The [inetd drill](tests/restore/README.md#test-remote-inetd-access-across-a-debian-13-upgrade) covers enabled, disabled and absent listeners.
+
 The separate `make installcheck` suite exercises an installed Amanda build. Run it in a disposable test environment. Its harness can overwrite `amanda-client.conf` and `amandates`.
 
 ## Coding Conventions

@@ -1,0 +1,3 @@
+# Refresh the snapshot if the migration helper was configured in an earlier transaction.
+# The Debian 13 common package ships a prerm; the fork's common package has none.
+pre-invoke=case "$DPKG_HOOK_ACTION" in install|unpack) if [ -f /var/lib/dpkg/info/amanda-common.prerm ] && [ -x /usr/lib/amanda-inetd-migration/amanda-inetd-upgrade ]; then /usr/lib/amanda-inetd-migration/amanda-inetd-upgrade capture; fi;; esac

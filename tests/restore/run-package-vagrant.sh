@@ -9,8 +9,11 @@ if [[ $# == 1 && $1 == --upgrade ]]; then
     mode=upgrade
     entry=upgrade-and-test-debs.sh
     prefix=package-upgrade
+elif [[ $# == 1 && $1 == --inetd-upgrade ]]; then
+    mode=inetd
+    prefix=inetd-upgrade
 elif [[ $# != 0 ]]; then
-    echo "Usage: $0 [--upgrade]" >&2
+    echo "Usage: $0 [--upgrade|--inetd-upgrade]" >&2
     exit 2
 fi
 case "${AMANDA_ARCH:-$(uname -m)}" in
@@ -32,7 +35,7 @@ provider=${VAGRANT_DEFAULT_PROVIDER:-virtualbox}
 cleanup() {
     local rc=$? failed=0
     trap - EXIT
-    for vm in package-reader package-builder; do
+    for vm in package-reader package-peer package-builder; do
         if [[ -f "$VAGRANT_DOTFILE_PATH/machines/$vm/$provider/id" ]]; then
             vagrant destroy -f "$vm" || failed=1
         fi
@@ -52,8 +55,15 @@ git bundle create "$AMANDA_SOURCE_BUNDLE" HEAD --tags
 AMANDA_SOURCE_SHA=$(git bundle list-heads "$AMANDA_SOURCE_BUNDLE" HEAD | cut -d' ' -f1)
 export AMANDA_SOURCE_SHA
 root=$(git rev-parse --show-toplevel)
-git -C "$root" archive -o "$tmp/harness.tar" "$AMANDA_SOURCE_SHA" \
-    "tests/restore/$entry" tests/restore/guest/{install-debs.sh,sanity.sh,manifest.py}
+if [[ $mode == inetd ]]; then
+    [[ $provider == virtualbox ]] || { echo "The inetd drill uses a private VirtualBox network." >&2; exit 2; }
+    export AMANDA_INETD_NETWORK="amanda-inetd-${tmp##*/}"
+    git -C "$root" archive -o "$tmp/harness.tar" "$AMANDA_SOURCE_SHA" \
+        tests/restore/guest/{install-debs.sh,inetd-upgrade-state.sh,inetd-peer.sh,verify-remote.py}
+else
+    git -C "$root" archive -o "$tmp/harness.tar" "$AMANDA_SOURCE_SHA" \
+        "tests/restore/$entry" tests/restore/guest/{install-debs.sh,sanity.sh,manifest.py}
+fi
 echo "Testing $mode install of $AMANDA_SOURCE_SHA on Debian 13 $AMANDA_ARCH"
 
 vagrant up package-builder --provider="$provider" --provision 2>&1 | tee "$out/build.log"
@@ -61,6 +71,12 @@ vagrant ssh package-builder -c 'tar -C /var/tmp/amanda-debs -cf - .' > "$tmp/deb
 mkdir "$out/debs"
 tar -xf "$tmp/debs.tar" -C "$out/debs"
 vagrant halt package-builder
+
+if [[ $mode == inetd ]]; then
+    ./inetd-vagrant.sh "$tmp" "$out"
+    echo "PASS. Packages and remote inetd evidence are in $out"
+    exit 0
+fi
 
 vagrant up package-reader --provider="$provider" --no-provision
 vagrant upload "$tmp/debs.tar" /tmp/amanda-debs.tar package-reader

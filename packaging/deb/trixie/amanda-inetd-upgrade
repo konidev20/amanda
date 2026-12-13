@@ -1,0 +1,106 @@
+#!/bin/sh
+# Debian 13's amanda-common.prerm calls "update-inetd --remove amanda"
+# even on upgrade. It runs before the replacement package's preinst.
+set -eu
+export LC_ALL=C
+umask 077
+state=/var/lib/amanda-inetd-migration
+before=$state/before
+config=/etc/inetd.conf
+managed='^(#<off># )?amanda[[:space:]]'
+
+clear_snapshot() {
+    rm -f "$before" "$state/link" "$state/reload"
+    if [ -d "$state" ]; then
+        rmdir --ignore-fail-on-non-empty "$state"
+    fi
+}
+
+case "$1" in
+capture)
+    # Never overwrite a snapshot after unpack has started or on fork upgrades.
+    package=$(dpkg-query -W -f='${db:Status-Status}:${Version}:${X-Amanda-Source-Revision}' amanda-common 2>/dev/null) || exit 0
+    case "$package" in
+        installed:1:3.5.4-*:|triggers-pending:1:3.5.4-*:|triggers-awaited:1:3.5.4-*:) ;;
+        *) exit 0 ;;
+    esac
+    if [ ! -f "$config" ] || ! grep -Eq "$managed" "$config"; then
+        # Includes entries commented out by the administrator with ordinary '#'.
+        clear_snapshot
+        exit 0
+    fi
+    install -d -m 0700 "$state"
+    tmp=$(mktemp "$state/.before.XXXXXX")
+    trap 'rm -f "$tmp"' EXIT
+    cp --preserve=all "$config" "$tmp"
+    mv -fT "$tmp" "$before"
+    if [ -L "$config" ]; then
+        cp -P --preserve=all --remove-destination "$config" "$state/link"
+    else
+        rm -f "$state/link"
+    fi
+    ;;
+upgrade)
+    case "$2" in
+        1:3.5.4-*) ;;
+        *) clear_snapshot; exit 0 ;;
+    esac
+    [ -f "$before" ] || exit 0
+    if ! cmp -s "$before" "$config"; then
+        work=$(mktemp -d "$state/.merge.XXXXXX")
+        tmp=$(mktemp /etc/.amanda-inetd.XXXXXX)
+        trap 'rm -rf "$work"; rm -f "$tmp"' EXIT
+        # DebianNet::remove_service drops matching lines and terminates each
+        # surviving line with a newline. Use that result as a three-way base.
+        awk -v managed="$managed" '$0 !~ managed' "$before" > "$work/removed"
+        restored=
+        if cmp -s "$config" "$work/removed"; then
+            restored=$before
+        elif [ -f "$config" ] && ! grep -Eq '^[[:blank:]#]*(<off>#[[:blank:]]*)?amanda[[:space:]]' "$config" &&
+             diff3 -m "$config" "$work/removed" "$before" > "$work/merged"; then
+            # Preserve independently edited services when the hunks are disjoint.
+            restored=$work/merged
+        fi
+        if [ -n "$restored" ]; then
+            if [ -L "$state/link" ]; then
+                # Debian replaced the symlink with a regular file. Check its
+                # original target relative to /etc before putting the link back.
+                cp -P --preserve=all --remove-destination "$state/link" "$tmp"
+                if ! cmp -s "$tmp" "$restored"; then restored=; fi
+            elif [ -L "$config" ]; then
+                restored=
+            else
+                cp --preserve=all "$before" "$tmp"
+                if [ "$restored" != "$before" ]; then cat "$restored" > "$tmp"; fi
+            fi
+        fi
+        if [ -z "$restored" ]; then
+            saved=$(mktemp "$state/inetd.conf.conflict.XXXXXX")
+            mv -fT "$before" "$saved"
+            if [ -L "$state/link" ]; then mv -fT "$state/link" "$saved.link"; fi
+            echo "amanda-common: /etc/inetd.conf changed independently. Review the pre-upgrade copy at $saved." >&2
+        else
+            touch "$state/reload"
+            mv -fT "$tmp" "$config"
+        fi
+        rm -rf "$work"
+    fi
+    if [ -f "$state/reload" ]; then
+        # Signal only an existing inetd, just as update-inetd does. A stopped
+        # service stays stopped. Match the process name as well as the PID.
+        if [ -f /run/inetd.pid ]; then
+            for name in inetd inetutils-inetd rlinetd; do
+                start-stop-daemon --stop --quiet --oknodo --signal HUP \
+                    --pidfile /run/inetd.pid --name "$name"
+            done
+        fi
+    fi
+    clear_snapshot
+    ;;
+install)
+    # A fresh install (including a reinstall from config-files state) has
+    # no outgoing prerm. Never restore a snapshot from an old installation.
+    clear_snapshot
+    ;;
+*) exit 2 ;;
+esac

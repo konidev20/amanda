@@ -34,9 +34,9 @@ sed -i "1s/([^)]*)/($version)/" debian/changelog
 export DEB_BUILD_OPTIONS="parallel=2"
 dpkg-buildpackage -b -us -uc
 
-# Publish just the three runtime packages. Debug symbols and build metadata
+# Publish the runtime packages and their matching migration helper. Debug symbols and build metadata
 # emitted by dpkg-buildpackage are separate artifacts.
-for name in amanda-common amanda-client amanda-server; do
+for name in amanda-inetd-migration amanda-common amanda-client amanda-server; do
     files=("$scratch/${name}_"*"_${EXPECTED_ARCH}.deb")
     [[ ${#files[@]} == 1 && -f ${files[0]} ]]
     deb=${files[0]}

@@ -1,0 +1,2 @@
+debian/amanda-inetd-upgrade usr/lib/amanda-inetd-migration
+debian/inetd-migration-hook/amanda-inetd-migration etc/dpkg/dpkg.cfg.d

@@ -87,8 +87,8 @@ catalog() {
 
 snapshot() {
     local dest=$1
-    # Debian's outgoing prerm updates inetd.conf; record the service separately
-    # from Amanda's own conffiles to make that side effect visible.
+    # Debian's outgoing prerm removes the active inetd service. Verify the
+    # fork preserves it along with the other local configuration.
     if [[ -f /etc/inetd.conf ]]; then
         awk '/^(#<off># |#)?amanda[[:space:]]/' /etc/inetd.conf > "$dest/inetd-amanda.txt"
     else
@@ -115,20 +115,19 @@ awk -v disk="$src" '$1 == disk && $3 > 0 { saved[$2]++ }
     END { exit (!saved[0] || !saved[1]) }' /var/lib/amanda/amandates
 catalog "$out/before"
 snapshot "$out/before"
+[[ $(wc -l < "$out/before/inetd-amanda.txt") == 1 ]]
+grep -Eq '^amanda[[:space:]]' "$out/before/inetd-amanda.txt"
 # Neither a live source, a staging file nor the previous restore is available to
 # the upgraded reader. Keep the disk-list entry as its original catalog key.
 rm -r -- source restored holding
 rm -- level{0,1}.tar incomplete.tar
 install -d -o backup -g backup -m 0750 holding
 "$guest/install-debs.sh" upgrade "$artifacts" "$revision" "$arch"
-pass "Upgraded in place to the three verified fork packages"
+pass "Upgraded in place to the verified fork packages"
 
 # Compare on-disk state before asking the new reader to open its catalog.
 snapshot "$out/after"
-if ! cmp -s "$out/before/inetd-amanda.txt" "$out/after/inetd-amanda.txt"; then
-    echo "Warning: the Amanda entry in /etc/inetd.conf changed. Compare upgrade/{before,after}/inetd-amanda.txt before relying on remote clients." >&2
-fi
-for item in amandahosts amanda-security.conf xinetd.amanda amanda.conf disklist amandates amandahosts.link \
+for item in inetd-amanda.txt amandahosts amanda-security.conf xinetd.amanda amanda.conf disklist amandates amandahosts.link \
             permissions.txt catalog-files.json log-files.json gnutar-lists.json volumes.json; do
     diff -u "$out/before/$item" "$out/after/$item"
 done

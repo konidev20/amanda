@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+# The outgoing prerm has just run. Our exact Pre-Depends is already configured.
+case "$1" in
+    install|upgrade)
+        /usr/lib/amanda-inetd-migration/amanda-inetd-upgrade "$1" "${2:-}"
+        ;;
+esac
+#DEBHELPER#
