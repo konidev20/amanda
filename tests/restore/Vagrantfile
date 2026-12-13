@@ -3,6 +3,8 @@ Vagrant.require_version ">= 2.4.0"
 
 targets = {
   "source" => ["bento/debian-13", "debian", "13"],
+  "package-builder" => ["bento/debian-13", "debian", "13"],
+  "package-reader" => ["bento/debian-13", "debian", "13"],
   "debian13" => ["bento/debian-13", "debian", "13"],
   "debian12" => ["bento/debian-12", "debian", "12"],
   "ubuntu2404" => ["bento/ubuntu-24.04", "ubuntu", "24.04"]
@@ -28,14 +30,16 @@ Vagrant.configure("2") do |cfg|
         vb.memory = 2048
         vb.cpus = 2
       end
+      # The package reader receives only the built debs and the recovery harness.
+      next if name == "package-reader"
       vm.vm.provision "shell", inline: "install -d -m 0755 -o vagrant -g vagrant #{input} #{input}/guest"
-      if name == "source"
+      if %w[source package-builder].include?(name)
         if bundle
           vm.vm.provision "file", source: bundle, destination: "#{input}/source.bundle"
           vm.vm.provision "shell", privileged: false, path: "provision-source.sh",
-                          args: [ENV.fetch("AMANDA_SOURCE_SHA"), arch]
+                          args: [ENV.fetch("AMANDA_SOURCE_SHA"), arch, name]
         else
-          vm.vm.provision "shell", inline: "echo 'Use ./run-vagrant.sh source to test your Git HEAD.' >&2; exit 1"
+          vm.vm.provision "shell", inline: "echo 'Use run-vagrant.sh or run-package-vagrant.sh to test your Git HEAD.' >&2; exit 1"
         end
       else
         Dir.glob(File.join(__dir__, "guest", "*")).sort.each do |file|
