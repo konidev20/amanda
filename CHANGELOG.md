@@ -17,6 +17,7 @@ The Amanda 3.5 and 3.6 development branches have been consolidated into a single
 
 ### Added
 
+- Test in-place upgrades from Debian 13’s Amanda packages on amd64 and arm64, including configuration, catalog and restore checks for existing backups.
 - Build and install Debian 13 common, client and server packages on amd64 and arm64, and verify full and incremental restores from those packages.
 - Vagrant and CI tests that restore a full backup and an incremental backup and verify their contents and metadata.
 - REST API server with Unix socket support

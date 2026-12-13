@@ -78,6 +78,8 @@ The guest runs the native unit tests and compares the restored trees with manife
 
 To build the Debian packages for the same commit, install them in a clean VM and run that restore drill with the packaged binaries, run `./tests/restore/run-package-vagrant.sh`. The [package testing guide](tests/restore/README.md#build-and-restore-from-debian-packages) covers local runs and CI artifacts.
 
+To test an in-place upgrade from Debian 13’s packages with pre-existing backups and catalog data, run `./tests/restore/run-package-vagrant.sh --upgrade`. See the [upgrade drill](tests/restore/README.md#test-an-in-place-upgrade-from-debian-13).
+
 The separate `make installcheck` suite exercises an installed Amanda build. Run it in a disposable test environment. Its harness can overwrite `amanda-client.conf` and `amandates`.
 
 ## Coding Conventions
