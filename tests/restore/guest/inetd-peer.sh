@@ -34,9 +34,10 @@ case $1 in
     install)
         [[ $# == 2 && $(dpkg --print-architecture) == "$2" ]] || usage
         apt-get -q -o Acquire::Retries=3 update
-        # amanda-common supplies amservice and its privileged source-port helper.
-        apt-get -qy --no-install-recommends install amanda-common iputils-ping python3
-        dpkg-query -W -f='Peer package: ${Package} ${Version} ${Architecture}\n' amanda-common
+        # amanda-common supplies amservice and ambind. The packaged ambind
+        # also requires the security policy provided by amanda-client.
+        apt-get -qy --no-install-recommends install amanda-common amanda-client iputils-ping python3
+        dpkg-query -W -f='Peer package: ${Package} ${Version} ${Architecture}\n' amanda-common amanda-client
         ;;
 
     authorize)

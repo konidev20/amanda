@@ -8,6 +8,8 @@ state=/var/lib/amanda-inetd-migration
 before=$state/before
 config=/etc/inetd.conf
 managed='^(#<off># )?amanda[[:space:]]'
+# An independent change can bind Amanda to a specific host or use its TCP port.
+listener='^[[:blank:]#]*(<off>#[[:blank:]]*)?([^[:space:]]+:)?(amanda|10080)[[:space:]]'
 
 clear_snapshot() {
     rm -f "$before" "$state/link" "$state/reload"
@@ -56,7 +58,7 @@ upgrade)
         restored=
         if cmp -s "$config" "$work/removed"; then
             restored=$before
-        elif [ -f "$config" ] && ! grep -Eq '^[[:blank:]#]*(<off>#[[:blank:]]*)?amanda[[:space:]]' "$config" &&
+        elif [ -f "$config" ] && ! grep -Eq "$listener" "$config" &&
              diff3 -m "$config" "$work/removed" "$before" > "$work/merged"; then
             # Preserve independently edited services when the hunks are disjoint.
             restored=$work/merged
