@@ -125,11 +125,14 @@ pass "Upgraded in place to the three verified fork packages"
 
 # Compare on-disk state before asking the new reader to open its catalog.
 snapshot "$out/after"
+if ! cmp -s "$out/before/inetd-amanda.txt" "$out/after/inetd-amanda.txt"; then
+    echo "Warning: the Amanda entry in /etc/inetd.conf changed. Compare upgrade/{before,after}/inetd-amanda.txt before relying on remote clients." >&2
+fi
 for item in amandahosts amanda-security.conf xinetd.amanda amanda.conf disklist amandates amandahosts.link \
             permissions.txt catalog-files.json log-files.json gnutar-lists.json volumes.json; do
     diff -u "$out/before/$item" "$out/after/$item"
 done
-pass "Local configuration, catalog state, indexes, dump history and original volumes survived"
+pass "Amanda conffiles, site configuration, catalog state, indexes, dump history and original volumes survived"
 catalog "$out/after"
 diff -u "$out/before/catalog.rows" "$out/after/catalog.rows"
 pass "The upgraded catalog identifies both original dumps and their volume locations"
